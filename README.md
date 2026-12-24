@@ -39,3 +39,11 @@ senha fica no código.
 
 v1.0.0 — primeira versão, ainda sem teste em aparelho físico.
 Licença: a definir pela autora antes da publicação.
+
+## Designs (v1.1.0)
+
+Além dos temas, cada widget tem 3 designs, escolhidos dentro do app:
+
+- **prompt** — cara de terminal de verdade: `user@phone:~$ weather`, valor grande e detalhes (sensação, umidade, vento, mín/máx e chuva no clima; até 4 compromissos na agenda).
+- **clássico** — o visual original, `$ comando` e valor.
+- **compacto** — menor, para widgets pequenos.

@@ -35,6 +35,11 @@ final class Widgets {
 
     private Widgets() {}
 
+    static String design(Context ctx, String widget) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString("design_" + widget, "prompt");
+    }
+
     static Themes.Theme theme(Context ctx) {
         SharedPreferences p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return Themes.byName(p.getString(KEY_THEME, "matrix"));
@@ -54,18 +59,32 @@ final class Widgets {
     }
 
     private static RemoteViews base(Context ctx, String title) {
+        return base(ctx, title, false);
+    }
+
+    private static RemoteViews base(Context ctx, String title, boolean list) {
         Themes.Theme t = theme(ctx);
-        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget);
+        String d = design(ctx, title);
+        int layout = "compacto".equals(d) ? R.layout.widget_compact
+                : "classico".equals(d) ? R.layout.widget
+                : list ? R.layout.widget_prompt_list : R.layout.widget_prompt_big;
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), layout);
         v.setInt(R.id.root, "setBackgroundColor", t.bg);
-        v.setTextViewText(R.id.title, "$ " + title);
+        v.setTextViewText(R.id.title, "prompt".equals(d)
+                ? "user@phone:~$ " + title : "$ " + title);
         v.setTextColor(R.id.title, t.accent);
         v.setTextColor(R.id.body, t.fg);
-        v.setTextColor(R.id.footer, t.dim);
+        v.setTextColor(R.id.footer, "prompt".equals(d) && !list ? t.fg : t.dim);
+        if ("prompt".equals(d)) v.setTextColor(R.id.extra, t.dim);
         Intent open = new Intent(ctx, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(ctx, title.hashCode(), open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.root, pi);
         return v;
+    }
+
+    private static void extra(Context ctx, String title, RemoteViews v, String text) {
+        if ("prompt".equals(design(ctx, title))) v.setTextViewText(R.id.extra, text);
     }
 
     private static void push(Context ctx, AppWidgetManager mgr, int[] ids, RemoteViews v) {
@@ -75,13 +94,23 @@ final class Widgets {
     static void updateClock(Context ctx, AppWidgetManager mgr, int[] ids) {
         // TextClock se atualiza sozinho a cada minuto; aqui só tema e data.
         Themes.Theme t = theme(ctx);
-        RemoteViews v = new RemoteViews(ctx.getPackageName(), R.layout.widget_clock);
+        String d = design(ctx, "clock");
+        int layout = "compacto".equals(d) ? R.layout.widget_clock_compact
+                : "classico".equals(d) ? R.layout.widget_clock : R.layout.widget_clock_prompt;
+        RemoteViews v = new RemoteViews(ctx.getPackageName(), layout);
         v.setInt(R.id.root, "setBackgroundColor", t.bg);
+        v.setTextViewText(R.id.title, "prompt".equals(d) ? "user@phone:~$ date" : "$ date");
         v.setTextColor(R.id.title, t.accent);
         v.setTextColor(R.id.clock, t.fg);
         v.setTextColor(R.id.footer, t.dim);
         v.setTextViewText(R.id.footer, new SimpleDateFormat("EEEE, dd 'de' MMMM",
                 new Locale("pt", "BR")).format(new Date()));
+        if ("prompt".equals(d)) {
+            v.setTextColor(R.id.footer, t.fg);
+            v.setTextColor(R.id.extra, t.dim);
+            v.setTextViewText(R.id.extra, new SimpleDateFormat("dd/MM/yyyy · 'semana' w",
+                    new Locale("pt", "BR")).format(new Date()));
+        }
         Intent open = new Intent(ctx, MainActivity.class);
         v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(ctx, 7, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
@@ -105,12 +134,13 @@ final class Widgets {
         bar.append(']');
         RemoteViews v = base(ctx, "battery");
         v.setTextViewText(R.id.body, level < 0 ? "--%" : level + "%");
-        v.setTextViewText(R.id.footer, bar + " " + state);
+        v.setTextViewText(R.id.footer, "bateria · " + state);
+        extra(ctx, "battery", v, bar.toString());
         push(ctx, mgr, ids, v);
     }
 
     static void updateAgenda(Context ctx, AppWidgetManager mgr, int[] ids) {
-        RemoteViews v = base(ctx, "agenda");
+        RemoteViews v = base(ctx, "agenda", true);
         if (ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR)
                 != PackageManager.PERMISSION_GRANTED) {
             v.setTextViewText(R.id.body, "sem permissão");
@@ -122,24 +152,38 @@ final class Widgets {
         Uri uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
                 .appendPath(String.valueOf(now))
                 .appendPath(String.valueOf(now + 7L * 24 * 3600 * 1000)).build();
-        String[] cols = {CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN};
-        String body = "nada nos próximos 7 dias", footer = "agenda livre";
+        String[] cols = {CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN,
+                CalendarContract.Instances.ALL_DAY};
+        StringBuilder lines = new StringBuilder();
         try (Cursor c = ctx.getContentResolver().query(uri, cols, null, null,
                 CalendarContract.Instances.BEGIN + " ASC")) {
-            if (c != null && c.moveToFirst()) {
+            int n = 0;
+            while (c != null && c.moveToNext() && n < 4) {
                 String title = c.getString(0);
                 long begin = c.getLong(1);
-                body = title == null || title.isEmpty() ? "(sem título)" : title;
-                footer = new SimpleDateFormat("EEE dd/MM 'às' HH:mm", new Locale("pt", "BR"))
-                        .format(new Date(begin));
+                boolean allDay = c.getInt(2) == 1;
+                if (lines.length() > 0) lines.append("\n");
+                lines.append(dayLabel(begin)).append("  ")
+                        .append(allDay ? "dia todo" : new SimpleDateFormat("HH:mm", new Locale("pt", "BR")).format(new Date(begin)))
+                        .append("  ").append(title == null || title.isEmpty() ? "(sem título)" : title);
+                n++;
             }
         } catch (Exception ignored) {
-            body = "não deu para ler";
-            footer = "toque para abrir";
+            lines = new StringBuilder("não deu para ler a agenda");
         }
-        v.setTextViewText(R.id.body, body);
-        v.setTextViewText(R.id.footer, footer);
+        v.setTextViewText(R.id.body, lines.length() == 0 ? "nada nos próximos 7 dias" : lines.toString());
+        v.setTextViewText(R.id.footer, lines.length() == 0 ? "agenda livre" : "");
         push(ctx, mgr, ids, v);
+    }
+
+    private static String dayLabel(long when) {
+        java.util.Calendar a = java.util.Calendar.getInstance();
+        java.util.Calendar b = java.util.Calendar.getInstance();
+        b.setTimeInMillis(when);
+        int da = a.get(java.util.Calendar.DAY_OF_YEAR), db = b.get(java.util.Calendar.DAY_OF_YEAR);
+        if (a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && db == da) return "hoje";
+        if (a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) && db == da + 1) return "amanhã";
+        return new SimpleDateFormat("EEE dd", new Locale("pt", "BR")).format(new Date(when)).replace(".", "");
     }
 
     static void updateWeather(final Context ctx, final AppWidgetManager mgr, final int[] ids) {
@@ -148,10 +192,11 @@ final class Widgets {
         RemoteViews cached = base(ctx, "weather");
         cached.setTextViewText(R.id.body, p.getString("weather_body", "buscando…"));
         cached.setTextViewText(R.id.footer, p.getString("weather_footer", "clima"));
+        extra(ctx, "weather", cached, p.getString("weather_extra", ""));
         push(ctx, mgr, ids, cached);
 
         new Thread(() -> {
-            String body, footer;
+            String body, footer, extraText = "";
             try {
                 Location loc = lastLocation(ctx);
                 if (loc == null) {
@@ -160,22 +205,41 @@ final class Widgets {
                 } else {
                     String url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.getLatitude()
                             + "&longitude=" + loc.getLongitude()
-                            + "&current=temperature_2m,weather_code&timezone=auto";
-                    JSONObject cur = new JSONObject(fetch(url)).getJSONObject("current");
+                            + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m"
+                            + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                            + "&timezone=auto&forecast_days=1";
+                    JSONObject root = new JSONObject(fetch(url));
+                    JSONObject cur = root.getJSONObject("current");
+                    JSONObject daily = root.optJSONObject("daily");
                     double temp = cur.getDouble("temperature_2m");
                     int code = cur.getInt("weather_code");
                     body = Math.round(temp) + "°C";
-                    footer = describe(code) + " · " + new SimpleDateFormat("HH:mm", new Locale("pt", "BR")).format(new Date());
+                    footer = describe(code);
+                    StringBuilder ex = new StringBuilder();
+                    ex.append("sens. ").append(Math.round(cur.optDouble("apparent_temperature", temp))).append("°")
+                      .append(" · umid. ").append(cur.optInt("relative_humidity_2m")).append("%")
+                      .append(" · vento ").append(Math.round(cur.optDouble("wind_speed_10m"))).append(" km/h");
+                    if (daily != null && daily.optJSONArray("temperature_2m_min") != null) {
+                        ex.append("\nmín ").append(Math.round(daily.getJSONArray("temperature_2m_min").optDouble(0))).append("°")
+                          .append(" · máx ").append(Math.round(daily.getJSONArray("temperature_2m_max").optDouble(0))).append("°");
+                        if (daily.optJSONArray("precipitation_probability_max") != null
+                                && !daily.getJSONArray("precipitation_probability_max").isNull(0))
+                            ex.append(" · chuva ").append(daily.getJSONArray("precipitation_probability_max").optInt(0)).append("%");
+                    }
+                    ex.append(" · ").append(new SimpleDateFormat("HH:mm", new Locale("pt", "BR")).format(new Date()));
+                    extraText = ex.toString();
                 }
             } catch (Exception e) {
                 body = "sem conexão";
                 footer = "toque para tentar de novo";
             }
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString("weather_body", body).putString("weather_footer", footer).apply();
+                    .putString("weather_body", body).putString("weather_footer", footer)
+                    .putString("weather_extra", extraText).apply();
             RemoteViews v = base(ctx, "weather");
             v.setTextViewText(R.id.body, body);
             v.setTextViewText(R.id.footer, footer);
+            extra(ctx, "weather", v, extraText);
             push(ctx, mgr, ids, v);
         }).start();
     }
