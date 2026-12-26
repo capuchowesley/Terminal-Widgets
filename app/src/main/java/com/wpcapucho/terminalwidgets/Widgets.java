@@ -36,8 +36,7 @@ final class Widgets {
     private Widgets() {}
 
     static String design(Context ctx, String widget) {
-        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .getString("design_" + widget, "prompt");
+        return "prompt";
     }
 
     static Themes.Theme theme(Context ctx) {

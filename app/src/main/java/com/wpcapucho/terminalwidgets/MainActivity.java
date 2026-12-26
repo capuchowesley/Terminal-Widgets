@@ -60,36 +60,9 @@ public class MainActivity extends Activity {
         root.addView(perms, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        root.addView(text("$ design", theme.accent, 18));
-        root.addView(text("3 designs para cada widget: prompt (user@phone:~$), clássico e compacto.",
+        root.addView(text("$ tamanho", theme.accent, 18));
+        root.addView(text("Design prompt (user@phone:~$). Depois de adicionar, segure o widget e arraste as bordas para deixar quadrado, retângulo, menor ou maior — o conteúdo se adapta.",
                 theme.dim, 13));
-        String[][] widgetNames = {{"clock", "relógio"}, {"battery", "bateria"},
-                {"weather", "clima"}, {"agenda", "agenda"}};
-        String[] designs = {"prompt", "classico", "compacto"};
-        for (String[] w : widgetNames) {
-            root.addView(text(w[1] + ":", theme.fg, 15));
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (String d : designs) {
-                Button b = new Button(this);
-                boolean active = d.equals(Widgets.design(this, w[0]));
-                b.setText((active ? "● " : "○ ") + d.replace("classico", "clássico"));
-                b.setTypeface(Typeface.MONOSPACE);
-                b.setTextColor(theme.fg);
-                b.setBackgroundColor(theme.surface);
-                b.setOnClickListener(v -> {
-                    getSharedPreferences(Widgets.PREFS, MODE_PRIVATE).edit()
-                            .putString("design_" + w[0], d).apply();
-                    Widgets.refreshAll(this);
-                    render();
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.rightMargin = dp(6);
-                row.addView(b, lp);
-            }
-            root.addView(row);
-        }
 
         root.addView(text("$ theme", theme.accent, 18));
         for (Themes.Theme t : Themes.ALL) {
